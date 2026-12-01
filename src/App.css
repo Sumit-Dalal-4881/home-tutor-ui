@@ -24,23 +24,27 @@
 html,
 body,
 #root {
-  min-height: 100%;
+  height: 100%;
+  width: 100%;
+  max-width: 100%;
   background-color: var(--bg-page);
   color: var(--text-main);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* ==========================================
    APP SHELL & HEADER
    ========================================== */
 .app-shell {
+  width: 100%;
   max-width: 1160px;
-  min-height: 100dvh;
+  height: 100dvh;
   margin: 0 auto;
   padding: 10px 18px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .top-bar {
@@ -54,12 +58,14 @@ body,
   flex-shrink: 0;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
   gap: 12px;
+  min-width: 0;
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .brand-badge {
@@ -80,6 +86,7 @@ body,
   flex-direction: column;
   justify-content: center;
   gap: 1px;
+  min-width: 0;
 }
 
 .brand h1 {
@@ -102,17 +109,19 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .inline-name-input {
   padding: 6px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 999px;
-  font-size: 0.9rem; /* >= 14px/16px avoids iOS zoom & keeps legibility */
+  font-size: 0.84rem;
   color: var(--text-main);
   -webkit-text-fill-color: var(--text-main);
   outline: none;
   width: 185px;
+  min-width: 0;
   background: #f8fafc;
   transition: border-color 0.2s, background 0.2s;
 }
@@ -141,6 +150,7 @@ body,
   cursor: pointer;
   transition: background 0.2s, transform 0.1s;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .start-session-pill-btn:hover:not(:disabled) {
@@ -159,6 +169,7 @@ body,
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .timer-pill {
@@ -170,6 +181,7 @@ body,
   font-weight: 600;
   border: 1px solid #cbd5e1;
   transition: all 0.3s ease;
+  white-space: nowrap;
 }
 
 .timer-pill.timer-warning {
@@ -189,6 +201,7 @@ body,
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s;
+  white-space: nowrap;
 }
 
 .summarize-btn:hover:not(:disabled) {
@@ -205,6 +218,7 @@ body,
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s;
+  white-space: nowrap;
 }
 
 .end-session-btn:hover {
@@ -220,6 +234,7 @@ body,
   padding: 6px 14px;
   flex-shrink: 0;
   box-shadow: 0 2px 6px rgba(79, 70, 229, 0.14);
+  min-width: 0;
 }
 
 .ad-ticker-link {
@@ -231,14 +246,17 @@ body,
   text-decoration: none;
   font-size: 0.82rem;
   font-weight: 500;
+  min-width: 0;
 }
 
 .ad-icon {
   font-size: 0.95rem;
+  flex-shrink: 0;
 }
 
 .ad-text {
   flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -252,6 +270,7 @@ body,
   font-weight: 600;
   transition: background 0.2s;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ad-ticker-link:hover .ad-cta {
@@ -263,10 +282,11 @@ body,
    ========================================== */
 .workspace {
   display: grid;
-  grid-template-columns: 310px 1fr;
+  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .panel-locked {
@@ -283,6 +303,7 @@ body,
   flex-direction: column;
   gap: 14px;
   min-height: 0;
+  min-width: 0;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
   transition: opacity 0.25s ease;
 }
@@ -292,6 +313,7 @@ body,
   flex-direction: column;
   gap: 10px;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .library-panel h2 {
@@ -316,6 +338,7 @@ body,
   gap: 4px;
   background: #f8fafc;
   transition: all 0.2s ease;
+  min-width: 0;
 }
 
 .upload-box:hover:not(.disabled-box) {
@@ -347,6 +370,7 @@ body,
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .file-list-section h3 {
@@ -364,8 +388,11 @@ body,
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 4px;
   flex: 1;
+  min-height: 0;
+  scrollbar-gutter: stable;
 }
 
 .file-item {
@@ -377,10 +404,12 @@ body,
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .file-name {
   flex: 1;
+  min-width: 0;
   font-size: 0.86rem;
   font-weight: 500;
   white-space: nowrap;
@@ -395,6 +424,7 @@ body,
   padding: 2px 7px;
   border-radius: 6px;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 /* Chat Panel */
@@ -406,6 +436,7 @@ body,
   flex-direction: column;
   gap: 14px;
   min-height: 0;
+  min-width: 0;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
 }
 
@@ -414,9 +445,11 @@ body,
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 8px;
   flex: 1;
   min-height: 0;
+  scrollbar-gutter: stable;
 }
 
 /* Friendly Empty-State Prompt Inside Chat Area Before Session Starts */
@@ -424,6 +457,7 @@ body,
   margin: auto;
   text-align: center;
   max-width: 400px;
+  width: 100%;
   padding: 24px 20px;
   background: #f8fafc;
   border: 1px dashed #cbd5e1;
@@ -459,6 +493,8 @@ body,
 .bubble-row {
   display: flex;
   gap: 10px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .kid-row {
@@ -483,11 +519,13 @@ body,
 
 .bubble {
   max-width: 78%;
+  min-width: 0;
   padding: 12px 16px;
   border-radius: 16px;
   line-height: 1.48;
   font-size: 0.96rem;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .kid-bubble {
@@ -527,6 +565,7 @@ body,
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 /* Input Dock */
@@ -537,6 +576,7 @@ body,
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+  min-width: 0;
   transition: opacity 0.25s ease;
 }
 
@@ -578,6 +618,7 @@ body,
 .text-input-bar {
   display: flex;
   gap: 8px;
+  min-width: 0;
 }
 
 .text-input-bar input {
@@ -613,6 +654,7 @@ body,
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .send-button:hover:not(:disabled) {
@@ -629,6 +671,7 @@ body,
 .coming-soon-wrapper {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
 }
 
@@ -675,7 +718,7 @@ body,
 }
 
 /* ==========================================
-   MOBILE & TABLET RESPONSIVE LAYOUT
+   RESPONSIVE (MOBILE & TABLET)
    ========================================== */
 @media (max-width: 768px) {
   .app-shell {
@@ -689,37 +732,37 @@ body,
     flex-direction: column;
     align-items: stretch;
     padding: 10px 12px;
-    gap: 10px;
+    gap: 8px;
   }
 
   .inline-session-form,
   .header-actions {
     justify-content: space-between;
     flex-wrap: wrap;
+    gap: 6px;
     width: 100%;
   }
 
   .inline-name-input {
-    flex: 1;
-    min-width: 140px;
+    flex: 1 1 130px;
+    min-width: 0;
     width: auto;
-    font-size: 16px; /* Prevents automatic iOS Safari focus zoom */
+    font-size: 16px;
   }
 
   .ad-ticker-link {
     justify-content: flex-start;
   }
 
-  /* Put Chat first and PDF Library below on mobile so chat is immediately usable */
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+    flex: none;
   }
 
   .chat-panel {
     order: 1;
     padding: 14px;
-    min-height: 420px;
   }
 
   .library-panel {
@@ -732,7 +775,7 @@ body,
   }
 
   .text-input-bar input {
-    font-size: 16px; /* Prevents automatic iOS Safari focus zoom */
+    font-size: 16px;
   }
 
   .send-button {
@@ -740,11 +783,32 @@ body,
   }
 
   .file-list {
-    max-height: 140px;
+    max-height: 150px;
+    overflow-y: auto;
+    flex: none;
   }
 
   .messages-area {
-    min-height: 240px;
-    max-height: 55dvh;
+    min-height: 220px;
+    max-height: 350px;
+    overflow-y: auto;
+    flex: none;
+  }
+}
+
+@media (max-width: 390px) {
+  .inline-session-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .inline-name-input {
+    width: 100%;
+    flex: none;
+  }
+
+  .start-session-pill-btn {
+    width: 100%;
+    text-align: center;
   }
 }
