@@ -23,5 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 
+# backup files
+*_bkp*
+
 # Env Local variables
 .env.local
