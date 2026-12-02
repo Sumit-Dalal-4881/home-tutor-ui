@@ -40,11 +40,13 @@ body,
   max-width: 1160px;
   height: 100dvh;
   margin: 0 auto;
-  padding: 10px 18px 16px;
+  padding: calc(10px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  min-height: 0;
 }
 
 .top-bar {
@@ -95,6 +97,9 @@ body,
   color: var(--primary);
   line-height: 1.05;
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand p {
@@ -102,6 +107,9 @@ body,
   color: var(--text-muted);
   line-height: 1.1;
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Inline Start Session Controls in Header */
@@ -110,6 +118,7 @@ body,
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 1;
 }
 
 .inline-name-input {
@@ -167,9 +176,9 @@ body,
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
+  flex-shrink: 1;
 }
 
 .timer-pill {
@@ -278,11 +287,11 @@ body,
 }
 
 /* ==========================================
-   WORKSPACE & PANELS (CLASSIC TWO-COLUMN SKIN)
+   WORKSPACE & PANELS (ALWAYS SIDE-BY-SIDE)
    ========================================== */
 .workspace {
   display: grid;
-  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 310px) minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -452,7 +461,6 @@ body,
   scrollbar-gutter: stable;
 }
 
-/* Friendly Empty-State Prompt Inside Chat Area Before Session Starts */
 .session-prompt-banner {
   margin: auto;
   text-align: center;
@@ -718,97 +726,205 @@ body,
 }
 
 /* ==========================================
-   RESPONSIVE (MOBILE & TABLET)
+   COMPACT SIDE-BY-SIDE VIEW ON MOBILE & TABLET
    ========================================== */
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .app-shell {
-    height: auto;
-    min-height: 100dvh;
-    padding: 8px 12px 14px;
-    gap: 8px;
+    padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+      calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+    gap: 6px;
   }
 
   .top-bar {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand-badge {
+    width: 32px;
+    height: 32px;
+    font-size: 1.35rem;
+    border-radius: 8px;
+  }
+
+  .brand h1 {
+    font-size: 0.92rem;
+  }
+
+  .brand p {
+    display: none;
   }
 
   .inline-session-form,
   .header-actions {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px;
-    width: 100%;
+    gap: 4px;
   }
 
   .inline-name-input {
-    flex: 1 1 130px;
-    min-width: 0;
-    width: auto;
-    font-size: 16px;
+    width: 112px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  .start-session-pill-btn {
+    padding: 5px 10px;
+    font-size: 0.76rem;
+  }
+
+  .timer-pill,
+  .summarize-btn,
+  .end-session-btn {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+
+  .ad-ticker-bar {
+    padding: 4px 8px;
   }
 
   .ad-ticker-link {
     justify-content: flex-start;
+    gap: 6px;
+    font-size: 0.72rem;
   }
 
+  /* Side-by-side panels stay side-by-side in a single viewport */
   .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    flex: none;
-  }
-
-  .chat-panel {
-    order: 1;
-    padding: 14px;
+    grid-template-columns: minmax(118px, 34%) minmax(0, 1fr);
+    gap: 8px;
   }
 
   .library-panel {
-    order: 2;
-    padding: 14px;
+    padding: 10px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .library-panel h2 {
+    font-size: 0.86rem;
+  }
+
+  .panel-hint {
+    font-size: 0.7rem;
+    margin-top: -4px;
+  }
+
+  .upload-box {
+    padding: 8px 6px;
+    gap: 2px;
+  }
+
+  .upload-icon {
+    font-size: 1.15rem;
+  }
+
+  .upload-title {
+    font-size: 0.76rem;
+  }
+
+  .upload-sub {
+    font-size: 0.66rem;
+  }
+
+  .file-list-section h3 {
+    font-size: 0.68rem;
+    margin-bottom: 4px;
+  }
+
+  .file-item {
+    padding: 6px 7px;
+    gap: 4px;
+  }
+
+  .file-name {
+    font-size: 0.72rem;
+  }
+
+  .file-badge {
+    font-size: 0.62rem;
+    padding: 1px 5px;
+  }
+
+  .chat-panel {
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .messages-area {
+    gap: 8px;
+    padding-right: 4px;
+  }
+
+  .session-prompt-banner {
+    padding: 12px 10px;
+    gap: 6px;
+  }
+
+  .prompt-owl {
+    width: 42px;
+    height: 42px;
+    font-size: 1.6rem;
+    border-radius: 12px;
+  }
+
+  .session-prompt-banner h3 {
+    font-size: 0.9rem;
+  }
+
+  .session-prompt-banner p {
+    font-size: 0.74rem;
+  }
+
+  .tutor-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 1rem;
   }
 
   .bubble {
     max-width: 88%;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    border-radius: 12px;
+  }
+
+  .replay-audio-btn {
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .input-dock {
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .mic-button {
+    padding: 7px 14px;
+    font-size: 0.78rem;
+  }
+
+  .divider-label {
+    font-size: 0.68rem;
+  }
+
+  .text-input-bar {
+    gap: 5px;
   }
 
   .text-input-bar input {
-    font-size: 16px;
+    padding: 7px 9px;
+    font-size: 0.8rem;
+    border-radius: 9px;
   }
 
   .send-button {
-    padding: 10px 16px;
-  }
-
-  .file-list {
-    max-height: 150px;
-    overflow-y: auto;
-    flex: none;
-  }
-
-  .messages-area {
-    min-height: 220px;
-    max-height: 350px;
-    overflow-y: auto;
-    flex: none;
-  }
-}
-
-@media (max-width: 390px) {
-  .inline-session-form {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .inline-name-input {
-    width: 100%;
-    flex: none;
-  }
-
-  .start-session-pill-btn {
-    width: 100%;
-    text-align: center;
+    padding: 0 11px;
+    font-size: 0.8rem;
+    border-radius: 9px;
   }
 }
