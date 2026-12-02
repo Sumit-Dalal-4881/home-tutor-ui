@@ -3,7 +3,24 @@ import './App.css';
 
 // const API_BASE = 'http://localhost:8000';
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes inactivity timeout
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes inactivity timeout
+
+// Configurable PDF upload limits (in KB and count per session) via Vite env vars
+const DEFAULT_MAX_PDF_SIZE_KB = 10000; // 10,000 KB (~10 MB)
+const DEFAULT_MAX_PDF_FILES = 2; // Max 2 PDFs per session
+
+const parsedMaxPdfSizeKb = Number(import.meta.env.VITE_MAX_PDF_SIZE_KB);
+const MAX_PDF_SIZE_KB =
+  Number.isFinite(parsedMaxPdfSizeKb) && parsedMaxPdfSizeKb > 0
+    ? parsedMaxPdfSizeKb
+    : DEFAULT_MAX_PDF_SIZE_KB;
+const MAX_PDF_SIZE_BYTES = MAX_PDF_SIZE_KB * 1024;
+
+const parsedMaxPdfFiles = Number(import.meta.env.VITE_MAX_PDF_FILES);
+const MAX_PDF_FILES =
+  Number.isInteger(parsedMaxPdfFiles) && parsedMaxPdfFiles > 0
+    ? parsedMaxPdfFiles
+    : DEFAULT_MAX_PDF_FILES;
 
 // Ad Ticker Component for rotating links/courses
 function AdTicker() {
@@ -90,6 +107,9 @@ export function TutorAppSkin() {
   const [speakingId, setSpeakingId] = useState(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
+  // Left Study Materials Panel collapse state while chatting
+  const [isLibraryCollapsed, setIsLibraryCollapsed] = useState(false);
+
   const chatEndRef = useRef(null);
   const lastActivityRef = useRef(Date.now());
   const endSessionFnRef = useRef(null);
@@ -100,11 +120,18 @@ export function TutorAppSkin() {
   const recordingTimeoutRef = useRef(null);
   const activeAudioPlayerRef = useRef(null);
 
-  // Helper to reset the 20-minute idle timer on any user activity
+  // Helper to reset the idle timer on any user activity
   const resetIdleTimer = useCallback(() => {
     lastActivityRef.current = Date.now();
     setIdleTimeRemaining(IDLE_TIMEOUT_MS);
   }, []);
+
+  // Collapse left panel automatically once user starts chatting so chat gets full width
+  useEffect(() => {
+    if (isSessionActive && (messages.length > 1 || statusStep !== 'idle')) {
+      setIsLibraryCollapsed(true);
+    }
+  }, [isSessionActive, messages.length, statusStep]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -126,7 +153,7 @@ export function TutorAppSkin() {
     if (!isSessionActive) return;
 
     const activityEvents = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'];
-    
+
     let lastThrottle = 0;
     const handleUserActivity = (e) => {
       if (e.type === 'mousemove') {
@@ -154,7 +181,7 @@ export function TutorAppSkin() {
       if (left <= 0) {
         clearInterval(interval);
         if (endSessionFnRef.current) {
-          endSessionFnRef.current(true); // Auto-end due to 20 mins of inactivity
+          endSessionFnRef.current(true); // Auto-end due to inactivity
         }
       } else {
         setIdleTimeRemaining(left);
@@ -189,6 +216,7 @@ export function TutorAppSkin() {
       setSessionId(newSessionId);
       resetIdleTimer();
       setIsSessionActive(true);
+      setIsLibraryCollapsed(false);
 
       setMessages([
         {
@@ -204,6 +232,7 @@ export function TutorAppSkin() {
       setSessionId(fallbackId);
       resetIdleTimer();
       setIsSessionActive(true);
+      setIsLibraryCollapsed(false);
       setMessages([
         {
           id: Date.now(),
@@ -273,10 +302,11 @@ export function TutorAppSkin() {
     }
 
     if (isIdleTimeout) {
-      alert('💤 Session automatically ended after 20 minutes of inactivity. Great job studying today!');
+      alert('💤 Session automatically ended due to inactivity. Great job studying today!');
     }
 
     setIsSessionActive(false);
+    setIsLibraryCollapsed(false);
     setSessionId(null);
     setUploadedFiles([]);
     setMessages([]);
@@ -292,11 +322,30 @@ export function TutorAppSkin() {
     endSessionFnRef.current = handleEndSession;
   });
 
-  // --- File Upload ---
+  // --- File Upload (Enforces max file count & max size in KB) ---
   const handleFileUpload = async (event) => {
     if (!isSessionActive) return;
     const file = event.target.files?.[0];
     if (!file) return;
+
+    const resetInput = () => {
+      event.target.value = '';
+    };
+
+    if (ingestMode === 'insert' && uploadedFiles.length >= MAX_PDF_FILES) {
+      alert(`Maximum of ${MAX_PDF_FILES} PDFs allowed per session.`);
+      resetInput();
+      return;
+    }
+
+    if (file.size > MAX_PDF_SIZE_BYTES) {
+      const fileSizeKb = Math.round(file.size / 1024);
+      alert(
+        `"${file.name}" is ${fileSizeKb} KB, which exceeds the ${MAX_PDF_SIZE_KB} KB limit per PDF.`
+      );
+      resetInput();
+      return;
+    }
 
     resetIdleTimer();
     setIsUploading(true);
@@ -326,7 +375,7 @@ export function TutorAppSkin() {
     } finally {
       setIsUploading(false);
       resetIdleTimer();
-      event.target.value = '';
+      resetInput();
     }
   };
 
@@ -393,7 +442,7 @@ export function TutorAppSkin() {
     if (questionText.trim().toLowerCase() === '[could not understand the audio clearly, please come again]') {
       const tutorMsgId = Date.now() + 1;
       const retryReply = "couldn't catch that! Could you please say it again a little more clearly?";
-      
+
       setMessages((prev) => [
         ...prev,
         {
@@ -539,6 +588,7 @@ export function TutorAppSkin() {
 
   // Highlight timer in warning style when under 2 minutes of inactivity remain
   const isIdleWarning = idleTimeRemaining <= 2 * 60 * 1000;
+  const hasReachedMaxFiles = isSessionActive && ingestMode === 'insert' && uploadedFiles.length >= MAX_PDF_FILES;
 
   return (
     <div className="app-shell">
@@ -557,61 +607,91 @@ export function TutorAppSkin() {
         </div>
 
         {/* Right Side of Header: Start Session Form OR Active Timer/Controls */}
-        {!isSessionActive ? (
-          <form className="inline-session-form" onSubmit={handleStartSession}>
-            <input
-              type="text"
-              className="inline-name-input"
-              placeholder="Your name (optional)..."
-              value={kidNameInput}
-              onChange={(e) => setKidNameInput(e.target.value)}
-              aria-label="Student name"
-            />
-            <button
-              type="submit"
-              className="start-session-pill-btn"
-              disabled={isCreatingSession}
-            >
-              {isCreatingSession ? 'Starting...' : '🚀 Start Session'}
-            </button>
-          </form>
-        ) : (
-          <div className="header-actions">
-            <div
-              className={`timer-pill ${isIdleWarning ? 'timer-warning' : ''}`}
-              title="Resets to 20:00 whenever you interact with the app"
-            >
-              💤 Idle in {formatTimeLeft(idleTimeRemaining)}
+        <div className="header-scroll-group">
+          {!isSessionActive ? (
+            <form className="inline-session-form" onSubmit={handleStartSession}>
+              <input
+                type="text"
+                className="inline-name-input"
+                placeholder="Your name (optional)..."
+                value={kidNameInput}
+                onChange={(e) => setKidNameInput(e.target.value)}
+                aria-label="Student name"
+              />
+              <button
+                type="submit"
+                className="start-session-pill-btn"
+                disabled={isCreatingSession}
+              >
+                {isCreatingSession ? 'Starting...' : '🚀 Start Session'}
+              </button>
+            </form>
+          ) : (
+            <div className="header-actions">
+              <div
+                className={`timer-pill ${isIdleWarning ? 'timer-warning' : ''}`}
+                title="Resets whenever you interact with the app"
+              >
+                💤 Idle in {formatTimeLeft(idleTimeRemaining)}
+              </div>
+              <button
+                type="button"
+                className="summarize-btn"
+                onClick={() => triggerChatSummary(false)}
+                disabled={isSummarizing}
+              >
+                {isSummarizing ? 'Saving...' : '📝 Summarize'}
+              </button>
+              <button
+                type="button"
+                className="end-session-btn"
+                onClick={() => handleEndSession(false)}
+              >
+                End Session ✕
+              </button>
             </div>
-            <button
-              type="button"
-              className="summarize-btn"
-              onClick={() => triggerChatSummary(false)}
-              disabled={isSummarizing}
-            >
-              {isSummarizing ? 'Saving...' : '📝 Summarize'}
-            </button>
-            <button
-              type="button"
-              className="end-session-btn"
-              onClick={() => handleEndSession(false)}
-            >
-              End Session ✕
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
 
       {/* Rotating Minimalistic Ad/Course Ticker */}
       <AdTicker />
 
       {/* Main Two-Column Workspace */}
-      <main className="workspace">
+      <main className={`workspace ${isSessionActive && isLibraryCollapsed ? 'workspace--chat-active' : ''}`}>
         {/* Left Panel: PDF Upload & File Tracker */}
-        <aside className={`library-panel ${!isSessionActive ? 'panel-locked' : ''}`}>
+        <aside
+          className={`library-panel ${!isSessionActive ? 'panel-locked' : ''} ${
+            isSessionActive && isLibraryCollapsed ? 'library-panel--collapsed' : ''
+          }`}
+        >
           <div className="panel-top">
-            <h2>📚 Study Materials</h2>
-            <p className="panel-hint">Upload PDFs for this session.</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+              <h2>📚 Study Materials</h2>
+              {isSessionActive && (
+                <button
+                  type="button"
+                  onClick={() => setIsLibraryCollapsed((prev) => !prev)}
+                  title={isLibraryCollapsed ? 'Expand Study Materials' : 'Collapse Study Materials'}
+                  style={{
+                    background: '#f1f5f9',
+                    color: '#475569',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    padding: '2px 7px',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  {isLibraryCollapsed ? '▶' : '◀'}
+                </button>
+              )}
+            </div>
+            <p className="panel-hint">
+              Upload up to {MAX_PDF_FILES} PDFs
+            </p>
 
             {/* Insert vs Overwrite Mode Selector */}
             <div style={{ display: 'flex', gap: '8px', fontSize: '0.8rem' }}>
@@ -652,31 +732,43 @@ export function TutorAppSkin() {
               </div>
             </div>
 
-            <label className={`upload-box ${!isSessionActive ? 'disabled-box' : ''}`}>
+            <label
+              className={`upload-box ${
+                !isSessionActive || hasReachedMaxFiles ? 'disabled-box' : ''
+              }`}
+            >
               <input
                 type="file"
                 accept=".pdf"
                 onChange={handleFileUpload}
-                disabled={!isSessionActive || isUploading}
+                disabled={!isSessionActive || isUploading || hasReachedMaxFiles}
                 hidden
               />
               <span className="upload-icon" aria-hidden="true">
                 {isUploading ? '⏳' : '📄'}
               </span>
               <span className="upload-title">
-                {isUploading ? 'Reading PDF...' : 'Tap to Add PDF'}
+                {isUploading
+                  ? 'Reading PDF...'
+                  : hasReachedMaxFiles
+                  ? `Limit Reached (${MAX_PDF_FILES} PDFs)`
+                  : 'Tap to Add PDF'}
               </span>
               <span className="upload-sub">
-                {isSessionActive
-                  ? `Mode: ${ingestMode === 'insert' ? 'Append' : 'Replace'}`
-                  : 'Start session above to upload'}
+                {!isSessionActive
+                  ? 'Start session above to upload'
+                  : hasReachedMaxFiles
+                  ? `Max ${MAX_PDF_FILES} PDFs per session`
+                  : `Max ${MAX_PDF_SIZE_KB} KB • Mode: ${ingestMode === 'insert' ? 'Append' : 'Replace'}`}
               </span>
             </label>
           </div>
 
           {/* Scrollable File List */}
           <div className="file-list-section">
-            <h3>Uploaded Files ({uploadedFiles.length})</h3>
+            <h3>
+              Uploaded Files ({uploadedFiles.length}/{MAX_PDF_FILES})
+            </h3>
             <ul className="file-list">
               {uploadedFiles.length === 0 ? (
                 <li className="file-item" style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
@@ -686,7 +778,12 @@ export function TutorAppSkin() {
                 uploadedFiles.map((file) => (
                   <li key={file.id} className="file-item">
                     <span className="file-icon" aria-hidden="true">📘</span>
-                    <span className="file-name" title={file.name}>
+                    <span
+                      className="file-name"
+                      data-full-name={file.name}
+                      title={file.name}
+                      tabIndex={0}
+                    >
                       {file.name}
                     </span>
                     <span className="file-badge">{file.status}</span>
@@ -817,6 +914,18 @@ export function TutorAppSkin() {
           </div>
         </section>
       </main>
+
+      {/* Left-edge tab to reopen Study Materials whenever collapsed */}
+      {isSessionActive && isLibraryCollapsed && (
+        <button
+          type="button"
+          className="library-reopen-tab"
+          onClick={() => setIsLibraryCollapsed(false)}
+          aria-label="Open Study Materials"
+        >
+          📚 Materials
+        </button>
+      )}
     </div>
   );
 }
