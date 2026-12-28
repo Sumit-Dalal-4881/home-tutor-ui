@@ -517,7 +517,9 @@ body,
   pointer-events: none;
 }
 
-/* Chat Panel */
+/* ==========================================
+   CHAT PANEL & BUBBLES (DESKTOP)
+   ========================================== */
 .chat-panel {
   background: var(--bg-card);
   border-radius: var(--radius-lg);
@@ -538,10 +540,10 @@ body,
 .messages-area {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 8px;
+  padding: 6px 10px 10px 4px;
   flex: 1;
   min-height: 0;
   scrollbar-gutter: stable;
@@ -587,6 +589,7 @@ body,
 .bubble-row {
   display: flex;
   gap: 10px;
+  width: 100%;
   min-width: 0;
   flex-shrink: 0;
 }
@@ -612,26 +615,42 @@ body,
 }
 
 .bubble {
-  max-width: 78%;
+  width: fit-content;
+  max-width: min(76%, 760px);
   min-width: 0;
   padding: 12px 16px;
   border-radius: 16px;
-  line-height: 1.48;
-  font-size: 0.96rem;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  line-height: 1.52;
+  font-size: 0.95rem;
+  text-align: left;
+  overflow-wrap: break-word;
+  word-break: normal;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.bubble p {
+  margin: 0;
+  text-align: left;
 }
 
 .kid-bubble {
   background: var(--kid-bubble);
   color: #1e1b40;
-  border-bottom-right-radius: 4px;
+  border: 1px solid #c7d2fe;
+  border-bottom-right-radius: 5px;
+}
+
+.kid-bubble .bubble-tag {
+  text-align: right;
+  color: #4338ca;
+  margin-bottom: 4px;
 }
 
 .tutor-bubble {
   background: var(--tutor-bubble);
+  color: var(--text-main);
   border: 1px solid var(--border-soft);
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: 5px;
 }
 
 .bubble-tag {
@@ -646,8 +665,15 @@ body,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 6px;
+}
+
+.tutor-header .bubble-tag {
+  margin-bottom: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .replay-audio-btn {
@@ -1016,6 +1042,10 @@ body,
   color: #4338ca;
 }
 
+.concept-ask-btn:hover:not(:disabled) {
+  background: #e0e7ff;
+}
+
 .concept-explanation {
   margin: 0;
   font-size: 0.86rem;
@@ -1190,6 +1220,79 @@ body,
   gap: 8px;
 }
 
+/* === Overall Document Summary Card === */
+.overall-summary-card {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-left: 4px solid #4f46e5;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.overall-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.overall-summary-header h3,
+.overall-summary-card h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #3730a3;
+}
+
+.overall-summary-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #1e293b;
+}
+
+/* === Mermaid Node & Edge Hover Tooltip === */
+.mermaid-wrapper {
+  position: relative;
+}
+
+.hoverable-mermaid-edge,
+.hoverable-mermaid-edge * {
+  cursor: help;
+  pointer-events: auto;
+}
+
+.graph-hover-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  background: #1e293b;
+  color: #f8fafc;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
+.graph-hover-tooltip-title {
+  font-weight: 700;
+  color: #c7d2fe;
+  margin-bottom: 4px;
+}
+
+.graph-hover-tooltip-body {
+  margin: 0;
+}
+
+.graph-hover-tooltip-example {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+
 /* ==========================================
    MOBILE & TABLET
    ========================================== */
@@ -1206,6 +1309,7 @@ body,
     justify-content: flex-start;
     overflow-x: auto;
     overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
   }
 
   .brand-badge {
@@ -1223,8 +1327,44 @@ body,
     display: none;
   }
 
+  .inline-session-form,
+  .header-actions {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .inline-name-input {
+    width: 112px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  .start-session-pill-btn {
+    padding: 5px 10px;
+    font-size: 0.76rem;
+  }
+
+  .timer-pill,
+  .summarize-btn,
+  .end-session-btn,
+  .doc-summary-btn,
+  .gen-questions-btn {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+
+  .ad-ticker-bar {
+    padding: 4px 8px;
+  }
+
+  .ad-ticker-link {
+    justify-content: flex-start;
+    gap: 6px;
+    font-size: 0.72rem;
+  }
+
   .workspace {
-    grid-template-columns: minmax(112px, 32%) minmax(0, 1fr);
+    grid-template-columns: 124px minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -1235,18 +1375,156 @@ body,
   }
 
   .library-panel {
+    padding: 8px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .library-panel h2 {
+    font-size: 0.78rem;
+    line-height: 1.15;
+  }
+
+  .panel-hint,
+  .upload-sub {
+    font-size: 0.64rem;
+    line-height: 1.25;
+  }
+
+  .panel-top > div:nth-of-type(2) {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .panel-top > div:nth-of-type(2) button {
+    padding: 4px 6px;
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  .upload-box {
+    padding: 8px 6px;
+    gap: 2px;
+  }
+
+  .upload-icon {
+    font-size: 1.15rem;
+  }
+
+  .upload-title {
+    font-size: 0.76rem;
+  }
+
+  .file-list-section h3 {
+    font-size: 0.68rem;
+    margin-bottom: 4px;
+  }
+
+  .file-item {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 6px 7px;
+    gap: 4px;
+  }
+
+  .file-name {
+    width: 100%;
+    font-size: 0.72rem;
+  }
+
+  .file-badge {
+    max-width: 100%;
+    font-size: 0.62rem;
+    padding: 1px 5px;
+  }
+
+  .chat-panel {
     padding: 10px;
     gap: 8px;
     border-radius: 14px;
   }
 
-  .chat-panel {
-    padding: 10px 12px;
+  .messages-area {
     gap: 8px;
-    border-radius: 14px;
+    padding: 4px;
   }
 
-    .overall-summary-card {
+  .session-prompt-banner {
+    padding: 12px 10px;
+    gap: 6px;
+  }
+
+  .prompt-owl {
+    width: 42px;
+    height: 42px;
+    font-size: 1.6rem;
+    border-radius: 12px;
+  }
+
+  .session-prompt-banner h3 {
+    font-size: 0.9rem;
+  }
+
+  .session-prompt-banner p {
+    font-size: 0.74rem;
+  }
+
+  .bubble-row {
+    gap: 6px;
+  }
+
+  .tutor-avatar {
+    width: 24px;
+    height: 24px;
+    font-size: 0.9rem;
+  }
+
+  .bubble {
+    width: auto;
+    max-width: 100%;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    border-radius: 12px;
+  }
+
+  .replay-audio-btn {
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .input-dock {
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .mic-button {
+    padding: 7px 12px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+
+  .divider-label {
+    font-size: 0.68rem;
+  }
+
+  .text-input-bar {
+    gap: 5px;
+  }
+
+  .text-input-bar input {
+    padding: 7px 8px;
+    font-size: 0.76rem;
+    border-radius: 9px;
+  }
+
+  .send-button {
+    padding: 0 10px;
+    font-size: 0.76rem;
+    border-radius: 9px;
+  }
+
+  .overall-summary-card {
     padding: 10px 12px;
     border-radius: 10px;
   }
@@ -1294,78 +1572,39 @@ body,
     font-size: 0.72rem;
     padding: 8px 10px;
   }
-
-}
-/* === Overall Document Summary Card === */
-.overall-summary-card {
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  border-left: 4px solid #4f46e5;
-  border-radius: 12px;
-  padding: 12px 16px;
 }
 
-.overall-summary-card h3 {
-  margin: 0 0 6px;
-  font-size: 0.92rem;
-  color: #3730a3;
-}
+@media (max-width: 480px) {
+  .top-bar {
+    padding: 5px 8px;
+    gap: 6px;
+  }
 
-.overall-summary-card p {
-  margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.5;
-  color: #1e293b;
-}
+  .brand-badge {
+    width: 28px;
+    height: 28px;
+    font-size: 1.15rem;
+  }
 
-/* === Mermaid Node & Edge Hover Tooltip === */
-.mermaid-wrapper {
-  position: relative;
-}
+  .brand h1 {
+    font-size: 0.84rem;
+  }
 
-.hoverable-mermaid-edge {
-  cursor: help;
-}
+  .header-actions {
+    gap: 4px;
+  }
 
-.graph-hover-tooltip {
-  position: fixed;
-  z-index: 100;
-  max-width: 280px;
-  background: #1e293b;
-  color: #f8fafc;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
-  pointer-events: none;
-}
+  .timer-pill,
+  .doc-summary-btn,
+  .gen-questions-btn,
+  .summarize-btn,
+  .end-session-btn {
+    padding: 4px 7px;
+    font-size: 0.66rem;
+  }
 
-.graph-hover-tooltip-title {
-  font-weight: 700;
-  color: #c7d2fe;
-  margin-bottom: 4px;
-}
-
-.graph-hover-tooltip-body {
-  margin: 0;
-}
-
-.graph-hover-tooltip-example {
-  margin: 6px 0 0;
-  padding-top: 6px;
-  border-top: 1px solid rgba(148, 163, 184, 0.3);
-  color: #e2e8f0;
-}
-
-.overall-summary-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.overall-summary-header h3 {
-  margin: 0;
+  .workspace {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 6px;
+  }
 }
