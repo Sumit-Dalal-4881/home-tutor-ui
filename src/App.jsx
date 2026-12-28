@@ -1,13 +1,19 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import mermaid from 'mermaid';
 import './App.css';
 
 // const API_BASE = 'http://localhost:8000';
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
-const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes inactivity timeout
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes inactivity timeout
+const SUMMARY_POLL_INTERVAL_MS = 3000;
 
 // Configurable PDF upload limits (in KB and count per session) via Vite env vars
-const DEFAULT_MAX_PDF_SIZE_KB = 10000; // 10,000 KB (~10 MB)
+const DEFAULT_MAX_PDF_SIZE_KB = 100; // 10,000 KB (~10 MB)
 const DEFAULT_MAX_PDF_FILES = 2; // Max 2 PDFs per session
+
+// Configuration for Summary and QUestion Regeneration Retires
+const MAX_SUMMARY_REGENERATIONS = 1;
+const MAX_QUESTION_REGENERATIONS = 1;
 
 const parsedMaxPdfSizeKb = Number(import.meta.env.VITE_MAX_PDF_SIZE_KB);
 const MAX_PDF_SIZE_KB =
@@ -21,6 +27,337 @@ const MAX_PDF_FILES =
   Number.isInteger(parsedMaxPdfFiles) && parsedMaxPdfFiles > 0
     ? parsedMaxPdfFiles
     : DEFAULT_MAX_PDF_FILES;
+
+let mermaidInitialized = false;
+function ensureMermaidInitialized() {
+  if (mermaidInitialized) return;
+  try {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'default',
+      securityLevel: 'loose',
+    });
+    mermaidInitialized = true;
+  } catch (err) {
+    console.warn('Mermaid initialize warning:', err);
+  }
+}
+
+function normalizeNodeKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+// Error Boundary so a runtime error never causes a blank white screen
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || String(error) || 'Unexpected UI error',
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('UI ErrorBoundary caught:', error, info);
+  }
+
+  handleReset = () => {
+    this.setState({ hasError: false, errorMessage: '' });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            minHeight: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            background: '#f4f7fb',
+            color: '#1e293b',
+            fontFamily: 'system-ui, sans-serif',
+          }}
+        >
+          <div
+            style={{
+              maxWidth: '520px',
+              width: '100%',
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+            }}
+          >
+            <h2 style={{ marginBottom: '8px', color: '#dc2626' }}>UI Render Error Caught</h2>
+            <p style={{ fontSize: '0.9rem', color: '#475569', marginBottom: '14px' }}>
+              Something threw an error during rendering instead of crashing to a blank screen:
+            </p>
+            <pre
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #cbd5e1',
+                borderRadius: '8px',
+                padding: '12px',
+                fontSize: '0.8rem',
+                overflowX: 'auto',
+                marginBottom: '16px',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {this.state.errorMessage}
+            </pre>
+            <button
+              type="button"
+              onClick={this.handleReset}
+              style={{
+                background: '#4f46e5',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '8px 16px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Recover UI
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// Mermaid Mind Map Renderer Component with Click-to-Speak on Nodes
+function MermaidDiagram({
+  chart,
+  concepts = [],
+  edges = [],
+  activeConceptId = null,
+  onNodeClick,
+}) {
+  const [svg, setSvg] = useState('');
+  const [renderError, setRenderError] = useState(null);
+  const [tooltip, setTooltip] = useState(null);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!chart || typeof chart !== 'string' || !chart.trim()) {
+      setSvg('');
+      setRenderError(null);
+      return;
+    }
+
+    ensureMermaidInitialized();
+
+    const renderChart = async () => {
+      try {
+        const uniqueId = `mermaid-map-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+        const result = await mermaid.render(uniqueId, chart.trim());
+        const renderedSvg = typeof result === 'string' ? result : result?.svg;
+        if (!cancelled && renderedSvg) {
+          setSvg(renderedSvg);
+          setRenderError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Mermaid render error:', err);
+          setSvg('');
+          setRenderError('Could not render mind map diagram.');
+        }
+      }
+    };
+
+    renderChart();
+    return () => {
+      cancelled = true;
+    };
+  }, [chart]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !svg) return;
+
+    const cleanups = [];
+    const nodeElements = Array.from(container.querySelectorAll('g.node'));
+    const edgeElements = Array.from(container.querySelectorAll('g.edgeLabel, path.flowchart-link'));
+
+    const resolveConceptForElement = (el) => {
+      const rawDomId = (el.getAttribute('id') || '').replace(/^flowchart-/, '');
+      const domNorm = normalizeNodeKey(rawDomId);
+      const labelText = (el.textContent || '').trim();
+      const labelNorm = normalizeNodeKey(labelText);
+
+      let matched = (concepts || []).find((c) => {
+        const cid = String(c.id || '');
+        const cNorm = normalizeNodeKey(cid);
+        return (
+          domNorm === normalizeNodeKey(`n_${cid}`) ||
+          domNorm === cNorm ||
+          domNorm.startsWith(`${normalizeNodeKey(`n_${cid}`)}_`)
+        );
+      });
+
+      if (!matched && labelNorm) {
+        matched = (concepts || []).find((c) => {
+          const titleNorm = normalizeNodeKey(c.label);
+          return titleNorm && (labelNorm.includes(titleNorm) || titleNorm.includes(labelNorm));
+        });
+      }
+
+      if (matched) return matched;
+      if (labelText) {
+        return {
+          id: rawDomId || labelNorm,
+          label: labelText,
+          explanation: `${labelText} is a central topic in this study summary.`,
+          unique_example: '',
+        };
+      }
+      return null;
+    };
+
+    const resolveEdgeForElement = (el, index) => {
+      const labelText = (el.textContent || '').trim();
+      const labelNorm = normalizeNodeKey(labelText);
+
+      let matched = null;
+      if (labelNorm) {
+        matched = (edges || []).find((edge) => {
+          const relNorm = normalizeNodeKey(edge.relation_label);
+          return relNorm && (relNorm.includes(labelNorm) || labelNorm.includes(relNorm));
+        });
+      }
+      if (!matched && edges[index]) {
+        matched = edges[index];
+      }
+      if (!matched) return null;
+
+      const srcNode = (concepts || []).find((c) => c.id === matched.source_id);
+      const tgtNode = (concepts || []).find((c) => c.id === matched.target_id);
+      return {
+        title: `${srcNode?.label || matched.source_id} → ${tgtNode?.label || matched.target_id}`,
+        body: matched.relation_label || labelText || 'Related concepts',
+        example: tgtNode?.unique_example || srcNode?.unique_example || '',
+      };
+    };
+
+    const showTooltip = (evt, data) => {
+      const tooltipWidth = Math.min(280, window.innerWidth - 24);
+      const x = Math.min(evt.clientX + 14, window.innerWidth - tooltipWidth - 12);
+      const y = Math.min(evt.clientY + 14, window.innerHeight - 140);
+      setTooltip({ x: Math.max(12, x), y: Math.max(12, y), ...data });
+    };
+
+    const hideTooltip = () => setTooltip(null);
+
+    // Node click + hover
+    nodeElements.forEach((el) => {
+      el.classList.add('clickable-mermaid-node');
+      const matched = resolveConceptForElement(el);
+      if (activeConceptId && matched && matched.id === activeConceptId) {
+        el.classList.add('mermaid-node--active');
+      } else {
+        el.classList.remove('mermaid-node--active');
+      }
+
+      const handleClick = (evt) => {
+        evt.stopPropagation();
+        if (matched && typeof onNodeClick === 'function') onNodeClick(matched);
+      };
+      const handleMove = (evt) => {
+        if (!matched) return;
+        showTooltip(evt, {
+          title: matched.label,
+          body: matched.explanation,
+          example: matched.unique_example || '',
+        });
+      };
+
+      el.addEventListener('click', handleClick);
+      el.addEventListener('mousemove', handleMove);
+      el.addEventListener('mouseleave', hideTooltip);
+      cleanups.push(() => {
+        el.removeEventListener('click', handleClick);
+        el.removeEventListener('mousemove', handleMove);
+        el.removeEventListener('mouseleave', hideTooltip);
+      });
+    });
+
+    // Edge hover
+    edgeElements.forEach((el, idx) => {
+      el.classList.add('hoverable-mermaid-edge');
+      const edgeInfo = resolveEdgeForElement(el, idx);
+      const handleMove = (evt) => {
+        if (!edgeInfo) return;
+        showTooltip(evt, edgeInfo);
+      };
+
+      el.addEventListener('mousemove', handleMove);
+      el.addEventListener('mouseleave', hideTooltip);
+      cleanups.push(() => {
+        el.removeEventListener('mousemove', handleMove);
+        el.removeEventListener('mouseleave', hideTooltip);
+      });
+    });
+
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }, [svg, concepts, edges, activeConceptId, onNodeClick]);
+
+  if (!chart || typeof chart !== 'string' || !chart.trim()) return null;
+
+  if (renderError) {
+    return (
+      <div className="mermaid-fallback">
+        <p>{renderError}</p>
+        <pre>{chart}</pre>
+      </div>
+    );
+  }
+
+  if (!svg) return <div className="mermaid-canvas">Rendering mind map...</div>;
+
+  return (
+    <div className="mermaid-wrapper">
+      <div
+        ref={containerRef}
+        className="mermaid-canvas"
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+      {tooltip && (
+        <div
+          className="graph-hover-tooltip"
+          style={{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }}
+          role="tooltip"
+        >
+          <div className="graph-hover-tooltip-title">{tooltip.title}</div>
+          {tooltip.body && <p className="graph-hover-tooltip-body">{tooltip.body}</p>}
+          {tooltip.example && (
+            <p className="graph-hover-tooltip-example">
+              <strong>Example:</strong> {tooltip.example}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 // Ad Ticker Component for rotating links/courses
 function AdTicker() {
@@ -40,7 +377,6 @@ function AdTicker() {
   ]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Fetch custom ads from Python backend if available
   useEffect(() => {
     let isMounted = true;
     fetch(`${API_BASE}/api/get_ads`)
@@ -50,9 +386,7 @@ function AdTicker() {
           setAds(data.ads);
         }
       })
-      .catch(() => {
-        // Fallback silently to default ads
-      });
+      .catch(() => {});
     return () => {
       isMounted = false;
     };
@@ -63,7 +397,7 @@ function AdTicker() {
     const currentAd = ads[currentIndex] || ads[0];
     const timer = setTimeout(() => {
       setCurrentIndex((prev) => (prev + 1) % ads.length);
-    }, currentAd.interval || 8000);
+    }, currentAd?.interval || 8000);
 
     return () => clearTimeout(timer);
   }, [currentIndex, ads]);
@@ -103,57 +437,101 @@ export function TutorAppSkin() {
   const [messages, setMessages] = useState([]);
   const [chatHistory, setChatHistory] = useState([]);
   const [typedQuestion, setTypedQuestion] = useState('');
-  const [statusStep, setStatusStep] = useState('idle'); // 'idle' | 'listening' | 'thinking'
+  const [statusStep, setStatusStep] = useState('idle');
   const [speakingId, setSpeakingId] = useState(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
+
+  // Document Summarization (Mind Map) States
+  const [docSummaryStatus, setDocSummaryStatus] = useState('idle');
+  const [docSummaryData, setDocSummaryData] = useState(null);
+  const [docSummaryError, setDocSummaryError] = useState('');
+  const [showDocSummaryView, setShowDocSummaryView] = useState(false);
+  const [selectedConceptId, setSelectedConceptId] = useState(null);
+
+  // Question Generation States (Simple, Medium, Very Conceptual)
+  const [questionsStatus, setQuestionsStatus] = useState('idle');
+  const [questionsData, setQuestionsData] = useState(null);
+  const [questionsError, setQuestionsError] = useState('');
+  const [showQuestionsView, setShowQuestionsView] = useState(false);
+  const [revealedAnswers, setRevealedAnswers] = useState({});
 
   // Left Study Materials Panel collapse state while chatting
   const [isLibraryCollapsed, setIsLibraryCollapsed] = useState(false);
 
+  const messagesAreaRef = useRef(null);
   const chatEndRef = useRef(null);
   const lastActivityRef = useRef(Date.now());
   const endSessionFnRef = useRef(null);
+  const summaryPollRef = useRef(null);
+  const questionsPollRef = useRef(null);
 
-  // Browser Audio Refs (for cloud-ready recording & playback)
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordingTimeoutRef = useRef(null);
   const activeAudioPlayerRef = useRef(null);
 
-  // Helper to reset the idle timer on any user activity
   const resetIdleTimer = useCallback(() => {
     lastActivityRef.current = Date.now();
     setIdleTimeRemaining(IDLE_TIMEOUT_MS);
   }, []);
 
-  // Collapse left panel automatically once user starts chatting so chat gets full width
+  const stopSummaryPolling = useCallback(() => {
+    if (summaryPollRef.current) {
+      clearInterval(summaryPollRef.current);
+      summaryPollRef.current = null;
+    }
+  }, []);
+
+  const stopQuestionsPolling = useCallback(() => {
+    if (questionsPollRef.current) {
+      clearInterval(questionsPollRef.current);
+      questionsPollRef.current = null;
+    }
+  }, []);
+
+  const [summaryRegenCount, setSummaryRegenCount] = useState(0);
+  const [questionRegenCount, setQuestionRegenCount] = useState(0);
+
+  // useEffect(() => {
+  //   if (
+  //     isSessionActive &&
+  //     (messages.length > 1 || statusStep !== 'idle' || showDocSummaryView || showQuestionsView)
+  //   ) {
+  //     setIsLibraryCollapsed(true);
+  //   }
+  // }, [isSessionActive, messages.length, statusStep, showDocSummaryView, showQuestionsView]);
+
   useEffect(() => {
-    if (isSessionActive && (messages.length > 1 || statusStep !== 'idle')) {
+    if (isSessionActive && (showDocSummaryView || showQuestionsView)) {
       setIsLibraryCollapsed(true);
     }
-  }, [isSessionActive, messages.length, statusStep]);
-
-  // Auto-scroll chat
+  }, [isSessionActive, showDocSummaryView, showQuestionsView]);
+  
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, statusStep]);
+    if (showDocSummaryView || showQuestionsView) {
+      if (messagesAreaRef.current) {
+        messagesAreaRef.current.scrollTop = 0;
+      }
+    } else {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, statusStep, showDocSummaryView, showQuestionsView]);
 
-  // Cleanup audio streams/players if component unmounts
   useEffect(() => {
     return () => {
+      stopSummaryPolling();
+      stopQuestionsPolling();
       if (recordingTimeoutRef.current) clearTimeout(recordingTimeoutRef.current);
       if (activeAudioPlayerRef.current) {
         activeAudioPlayerRef.current.pause();
       }
     };
-  }, []);
+  }, [stopSummaryPolling, stopQuestionsPolling]);
 
-  // Listen for user interactions (clicks, typing, mouse movement, touch) to reset idle timer
   useEffect(() => {
     if (!isSessionActive) return;
 
     const activityEvents = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'];
-
     let lastThrottle = 0;
     const handleUserActivity = (e) => {
       if (e.type === 'mousemove') {
@@ -170,7 +548,6 @@ export function TutorAppSkin() {
     };
   }, [isSessionActive, resetIdleTimer]);
 
-  // Idle Countdown Interval
   useEffect(() => {
     if (!isSessionActive) return;
 
@@ -181,7 +558,7 @@ export function TutorAppSkin() {
       if (left <= 0) {
         clearInterval(interval);
         if (endSessionFnRef.current) {
-          endSessionFnRef.current(true); // Auto-end due to inactivity
+          endSessionFnRef.current(true);
         }
       } else {
         setIdleTimeRemaining(left);
@@ -191,7 +568,6 @@ export function TutorAppSkin() {
     return () => clearInterval(interval);
   }, [isSessionActive]);
 
-  // Format milliseconds to MM:SS
   const formatTimeLeft = (ms) => {
     const totalSecs = Math.max(0, Math.floor(ms / 1000));
     const mins = Math.floor(totalSecs / 60);
@@ -199,10 +575,13 @@ export function TutorAppSkin() {
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  // --- API 1: Create Session ---
   const handleStartSession = async (e) => {
     if (e) e.preventDefault();
     setIsCreatingSession(true);
+    stopSummaryPolling();
+    stopQuestionsPolling();
+    setSummaryRegenCount(0);
+    setQuestionRegenCount(0);
 
     try {
       const res = await fetch(`${API_BASE}/api/create_session`, {
@@ -212,11 +591,21 @@ export function TutorAppSkin() {
       });
       const data = await res.json();
 
-      const newSessionId = data.session_id;
+      const newSessionId = data?.session_id || `session_${Date.now()}`;
       setSessionId(newSessionId);
       resetIdleTimer();
       setIsSessionActive(true);
       setIsLibraryCollapsed(false);
+      setDocSummaryStatus('idle');
+      setDocSummaryData(null);
+      setDocSummaryError('');
+      setShowDocSummaryView(false);
+      setSelectedConceptId(null);
+      setQuestionsStatus('idle');
+      setQuestionsData(null);
+      setQuestionsError('');
+      setShowQuestionsView(false);
+      setRevealedAnswers({});
 
       setMessages([
         {
@@ -233,6 +622,16 @@ export function TutorAppSkin() {
       resetIdleTimer();
       setIsSessionActive(true);
       setIsLibraryCollapsed(false);
+      setDocSummaryStatus('idle');
+      setDocSummaryData(null);
+      setDocSummaryError('');
+      setShowDocSummaryView(false);
+      setSelectedConceptId(null);
+      setQuestionsStatus('idle');
+      setQuestionsData(null);
+      setQuestionsError('');
+      setShowQuestionsView(false);
+      setRevealedAnswers({});
       setMessages([
         {
           id: Date.now(),
@@ -245,10 +644,11 @@ export function TutorAppSkin() {
     }
   };
 
-  // --- API 2: Chat Summary ---
-  const triggerChatSummary = async (isAutoEnd = false) => {
+  const triggerChatSummary = async () => {
     resetIdleTimer();
     if (chatHistory.length === 0 && uploadedFiles.length === 0) return;
+    setShowDocSummaryView(false);
+    setShowQuestionsView(false);
     setIsSummarizing(true);
     setStatusStep('thinking');
     try {
@@ -262,15 +662,17 @@ export function TutorAppSkin() {
         }),
       });
       const data = await res.json();
-      setChatSummary(data.chat_summary);
+      setChatSummary(data?.chat_summary || '');
 
       const tutorMsgId = Date.now() + 1;
-      const tutorMsg = {
-        id: tutorMsgId,
-        sender: 'tutor',
-        answer: data.chat_summary,
-      };
-      setMessages((prev) => [...prev, tutorMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: tutorMsgId,
+          sender: 'tutor',
+          answer: data?.chat_summary || 'Summary unavailable.',
+        },
+      ]);
       setStatusStep('idle');
       resetIdleTimer();
     } catch (err) {
@@ -281,8 +683,246 @@ export function TutorAppSkin() {
     }
   };
 
-  // --- API 3: Clear Session & Wipe Clean Backend/UI ---
+  const pollDocSummaryStatus = useCallback(
+    (activeSessionId, onReadyCallback = null) => {
+      stopSummaryPolling();
+
+      const checkStatus = async () => {
+        try {
+          const res = await fetch(
+            `${API_BASE}/api/doc_summary/status/${encodeURIComponent(activeSessionId)}`
+          );
+          if (!res.ok) throw new Error('Status check failed');
+          const data = await res.json();
+
+          if (data?.status === 'ready' && data?.data) {
+            stopSummaryPolling();
+            setDocSummaryData(data.data);
+            setDocSummaryStatus('ready');
+            setDocSummaryError('');
+            resetIdleTimer();
+            if (typeof onReadyCallback === 'function') {
+              onReadyCallback(data.data);
+            }
+          } else if (data?.status === 'error') {
+            stopSummaryPolling();
+            setDocSummaryStatus('error');
+            setDocSummaryError(data?.error || 'Document summarization failed.');
+          }
+        } catch (err) {
+          console.error('Doc summary poll error:', err);
+        }
+      };
+
+      summaryPollRef.current = setInterval(checkStatus, SUMMARY_POLL_INTERVAL_MS);
+    },
+    [resetIdleTimer, stopSummaryPolling]
+  );
+
+  const startDocSummaryJob = useCallback(
+    async (activeSessionId, filesList, onReadyCallback = null) => {
+      setDocSummaryStatus('in_progress');
+      setDocSummaryError('');
+
+      try {
+        const res = await fetch(`${API_BASE}/api/doc_summary/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: activeSessionId,
+            files: filesList,
+          }),
+        });
+
+        if (!res.ok) throw new Error('Failed to start document summary');
+        const data = await res.json();
+
+        if (data?.status === 'ready' && data?.data) {
+          setDocSummaryData(data.data);
+          setDocSummaryStatus('ready');
+          if (typeof onReadyCallback === 'function') {
+            onReadyCallback(data.data);
+          }
+        } else {
+          pollDocSummaryStatus(activeSessionId, onReadyCallback);
+        }
+      } catch (err) {
+        console.error('Doc summary start error:', err);
+        setDocSummaryStatus('error');
+        setDocSummaryError('Could not start document summarization. Check backend.');
+      }
+    },
+    [pollDocSummaryStatus]
+  );
+
+  const handleRegenerateSummary = async () => {
+    if (!isSessionActive || !sessionId || uploadedFiles.length === 0) return;
+    if (summaryRegenCount >= MAX_SUMMARY_REGENERATIONS) return;
+    resetIdleTimer();
+    setSummaryRegenCount((c) => c + 1);
+    setDocSummaryStatus('in_progress');
+    setDocSummaryData(null);
+    setDocSummaryError('');
+    await fetch(`${API_BASE}/api/doc_summary/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        files: uploadedFiles.map((f) => f.name),
+        force_regenerate: true,
+      }),
+    });
+    pollDocSummaryStatus(sessionId);
+  };
+
+  const handleDocSummaryButtonClick = async () => {
+    if (!isSessionActive || !sessionId) return;
+    resetIdleTimer();
+
+    if (docSummaryStatus === 'ready') {
+      setShowQuestionsView(false);
+      setShowDocSummaryView((prev) => !prev);
+      return;
+    }
+
+    if (docSummaryStatus === 'in_progress') return;
+
+    if (uploadedFiles.length === 0) {
+      alert('Please upload at least one PDF before generating a document summary.');
+      return;
+    }
+
+    await startDocSummaryJob(
+      sessionId,
+      uploadedFiles.map((f) => f.name)
+    );
+  };
+
+  const pollQuestionsStatus = useCallback(
+    (activeSessionId) => {
+      stopQuestionsPolling();
+
+      const checkStatus = async () => {
+        try {
+          const res = await fetch(
+            `${API_BASE}/api/questions/status/${encodeURIComponent(activeSessionId)}`
+          );
+          if (!res.ok) throw new Error('Questions status check failed');
+          const data = await res.json();
+
+          if (data?.status === 'ready' && data?.data) {
+            stopQuestionsPolling();
+            setQuestionsData(data.data);
+            setQuestionsStatus('ready');
+            setQuestionsError('');
+            resetIdleTimer();
+          } else if (data?.status === 'error') {
+            stopQuestionsPolling();
+            setQuestionsStatus('error');
+            setQuestionsError(data?.error || 'Question generation failed.');
+          }
+        } catch (err) {
+          console.error('Questions poll error:', err);
+        }
+      };
+
+      questionsPollRef.current = setInterval(checkStatus, SUMMARY_POLL_INTERVAL_MS);
+    },
+    [resetIdleTimer, stopQuestionsPolling]
+  );
+
+  const triggerQuestionsGeneration = useCallback(
+    async (activeSessionId, filesList) => {
+      setQuestionsStatus('in_progress');
+      setQuestionsError('');
+      setRevealedAnswers({});
+
+      try {
+        const res = await fetch(`${API_BASE}/api/questions/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: activeSessionId,
+            files: filesList,
+          }),
+        });
+
+        if (!res.ok) throw new Error('Failed to start question generation');
+        const data = await res.json();
+
+        if (data?.status === 'ready' && data?.data) {
+          setQuestionsData(data.data);
+          setQuestionsStatus('ready');
+        } else {
+          pollQuestionsStatus(activeSessionId);
+        }
+      } catch (err) {
+        console.error('Questions start error:', err);
+        setQuestionsStatus('error');
+        setQuestionsError('Could not generate questions. Check backend.');
+      }
+    },
+    [pollQuestionsStatus]
+  );
+
+  const handleRegenerateQuestions = async () => {
+    if (!isSessionActive || !sessionId || uploadedFiles.length === 0) return;
+    if (questionRegenCount >= MAX_QUESTION_REGENERATIONS) return;
+    resetIdleTimer();
+    setQuestionRegenCount((c) => c + 1);
+    setQuestionsStatus('in_progress');
+    setQuestionsData(null);
+    setQuestionsError('');
+    setRevealedAnswers({});
+    const fileNames = uploadedFiles.map((f) => f.name);
+    await fetch(`${API_BASE}/api/questions/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        files: fileNames,
+        force_regenerate: true,
+      }),
+    });
+    pollQuestionsStatus(sessionId);
+  };
+
+  const handleGenQuestionsButtonClick = async () => {
+    if (!isSessionActive || !sessionId) return;
+    resetIdleTimer();
+
+    if (questionsStatus === 'ready') {
+      setShowDocSummaryView(false);
+      setShowQuestionsView((prev) => !prev);
+      return;
+    }
+
+    if (questionsStatus === 'in_progress' || docSummaryStatus === 'in_progress') return;
+
+    if (uploadedFiles.length === 0) {
+      alert('Please upload at least one PDF before generating questions.');
+      return;
+    }
+
+    const fileNames = uploadedFiles.map((f) => f.name);
+
+    if (docSummaryStatus !== 'ready' || !docSummaryData) {
+      setQuestionsStatus('in_progress');
+      setQuestionsError('');
+      await startDocSummaryJob(sessionId, fileNames, () => {
+        triggerQuestionsGeneration(sessionId, fileNames);
+      });
+      return;
+    }
+
+    await triggerQuestionsGeneration(sessionId, fileNames);
+  };
+
   const handleEndSession = async (isIdleTimeout = false) => {
+    stopSummaryPolling();
+    stopQuestionsPolling();
+    setSummaryRegenCount(0);
+    setQuestionRegenCount(0);
     if (activeAudioPlayerRef.current) {
       activeAudioPlayerRef.current.pause();
     }
@@ -315,14 +955,22 @@ export function TutorAppSkin() {
     setTypedQuestion('');
     setStatusStep('idle');
     setSpeakingId(null);
+    setDocSummaryStatus('idle');
+    setDocSummaryData(null);
+    setDocSummaryError('');
+    setShowDocSummaryView(false);
+    setSelectedConceptId(null);
+    setQuestionsStatus('idle');
+    setQuestionsData(null);
+    setQuestionsError('');
+    setShowQuestionsView(false);
+    setRevealedAnswers({});
   };
 
-  // Keep latest handleEndSession reference synced for the timer interval
   useEffect(() => {
     endSessionFnRef.current = handleEndSession;
   });
 
-  // --- File Upload (Enforces max file count & max size in KB) ---
   const handleFileUpload = async (event) => {
     if (!isSessionActive) return;
     const file = event.target.files?.[0];
@@ -361,7 +1009,7 @@ export function TutorAppSkin() {
       });
       const data = await res.json();
 
-      if (data.status === 'success') {
+      if (data?.status === 'success') {
         const newEntry = { id: Date.now(), name: file.name, status: 'Ready' };
         setUploadedFiles((prev) =>
           ingestMode === 'overwrite' ? [newEntry] : [newEntry, ...prev]
@@ -369,6 +1017,15 @@ export function TutorAppSkin() {
         if (ingestMode === 'overwrite') {
           setChatHistory([]);
         }
+        stopSummaryPolling();
+        stopQuestionsPolling();
+        setDocSummaryStatus('idle');
+        setDocSummaryData(null);
+        setShowDocSummaryView(false);
+        setSelectedConceptId(null);
+        setQuestionsStatus('idle');
+        setQuestionsData(null);
+        setShowQuestionsView(false);
       }
     } catch (err) {
       alert('Could not upload PDF. Make sure FastAPI is running on port 8000.');
@@ -379,56 +1036,74 @@ export function TutorAppSkin() {
     }
   };
 
-  // --- Browser Text-to-Speech (Receives Audio File/Blob from Backend) ---
-  const triggerSpeak = async (text, msgId) => {
-    if (!text) return;
-    resetIdleTimer();
+  const triggerSpeak = useCallback(
+    async (text, msgId) => {
+      if (!text) return;
+      resetIdleTimer();
 
-    // Stop any existing playback before starting new audio
-    if (activeAudioPlayerRef.current) {
-      activeAudioPlayerRef.current.pause();
-      activeAudioPlayerRef.current = null;
-    }
-
-    setSpeakingId(msgId);
-    try {
-      const res = await fetch(`${API_BASE}/api/speak`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, session_id: sessionId }),
-      });
-
-      if (!res.ok) throw new Error('TTS request failed');
-
-      const audioBlob = await res.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
-      const audio = new Audio(audioUrl);
-      activeAudioPlayerRef.current = audio;
-
-      audio.onended = () => {
-        URL.revokeObjectURL(audioUrl);
-        setSpeakingId(null);
+      if (activeAudioPlayerRef.current) {
+        activeAudioPlayerRef.current.pause();
         activeAudioPlayerRef.current = null;
-        resetIdleTimer();
-      };
+      }
 
-      audio.onerror = () => {
-        URL.revokeObjectURL(audioUrl);
+      setSpeakingId(msgId);
+      try {
+        const res = await fetch(`${API_BASE}/api/speak`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, session_id: sessionId }),
+        });
+
+        if (!res.ok) throw new Error('TTS request failed');
+
+        const audioBlob = await res.blob();
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const audio = new Audio(audioUrl);
+        activeAudioPlayerRef.current = audio;
+
+        audio.onended = () => {
+          URL.revokeObjectURL(audioUrl);
+          setSpeakingId(null);
+          activeAudioPlayerRef.current = null;
+          resetIdleTimer();
+        };
+
+        audio.onerror = () => {
+          URL.revokeObjectURL(audioUrl);
+          setSpeakingId(null);
+          activeAudioPlayerRef.current = null;
+        };
+
+        await audio.play();
+      } catch (err) {
+        console.error('TTS playback error:', err);
         setSpeakingId(null);
-        activeAudioPlayerRef.current = null;
-      };
+      }
+    },
+    [resetIdleTimer, sessionId]
+  );
 
-      await audio.play();
-    } catch (err) {
-      console.error('TTS playback error:', err);
-      setSpeakingId(null);
-    }
-  };
+  const handleMermaidNodeClick = useCallback(
+    (concept) => {
+      if (!concept) return;
+      setSelectedConceptId(concept.id || null);
+      const speechText = [
+        concept.label,
+        concept.explanation,
+        concept.unique_example ? `For example: ${concept.unique_example}` : '',
+      ]
+        .filter(Boolean)
+        .join('. ');
+      triggerSpeak(speechText, `node_${concept.id || concept.label}`);
+    },
+    [triggerSpeak]
+  );
 
-  // --- RAG Q&A ---
   const submitQuestionToRag = async (questionText, sourceLabel) => {
     if (!isSessionActive || !questionText.trim()) return;
     resetIdleTimer();
+    setShowDocSummaryView(false);
+    setShowQuestionsView(false);
 
     const kidMsg = {
       id: Date.now(),
@@ -438,8 +1113,10 @@ export function TutorAppSkin() {
     };
     setMessages((prev) => [...prev, kidMsg]);
 
-    // Handling unclear audio scenario before making any API call
-    if (questionText.trim().toLowerCase() === '[could not understand the audio clearly, please come again]') {
+    if (
+      questionText.trim().toLowerCase() ===
+      '[could not understand the audio clearly, please come again]'
+    ) {
       const tutorMsgId = Date.now() + 1;
       const retryReply = "couldn't catch that! Could you please say it again a little more clearly?";
 
@@ -472,21 +1149,25 @@ export function TutorAppSkin() {
       });
       const data = await res.json();
 
-      if (Array.isArray(data.chat_history)) {
+      if (Array.isArray(data?.chat_history)) {
         setChatHistory(data.chat_history);
       }
 
       const tutorMsgId = Date.now() + 1;
-      const tutorMsg = {
-        id: tutorMsgId,
-        sender: 'tutor',
-        answer: data.answer,
-      };
-      setMessages((prev) => [...prev, tutorMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: tutorMsgId,
+          sender: 'tutor',
+          answer: data?.answer || 'No response received.',
+        },
+      ]);
       setStatusStep('idle');
       resetIdleTimer();
 
-      await triggerSpeak(data.answer, tutorMsgId);
+      if (data?.answer) {
+        await triggerSpeak(data.answer, tutorMsgId);
+      }
     } catch (err) {
       setStatusStep('idle');
       setMessages((prev) => [
@@ -500,7 +1181,6 @@ export function TutorAppSkin() {
     }
   };
 
-  // --- Browser Voice Recording Flow (Records in Browser -> Sends Audio File to /api/listen) ---
   const stopRecordingAndSend = () => {
     if (recordingTimeoutRef.current) {
       clearTimeout(recordingTimeoutRef.current);
@@ -514,7 +1194,6 @@ export function TutorAppSkin() {
   const handleVoiceAsk = async () => {
     if (!isSessionActive) return;
 
-    // If already recording, clicking again stops and sends immediately
     if (statusStep === 'listening') {
       stopRecordingAndSend();
       return;
@@ -536,7 +1215,6 @@ export function TutorAppSkin() {
       };
 
       mediaRecorder.onstop = async () => {
-        // Release browser microphone hardware indicator
         stream.getTracks().forEach((track) => track.stop());
 
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
@@ -552,7 +1230,7 @@ export function TutorAppSkin() {
           });
           const data = await res.json();
 
-          if (data.transcription) {
+          if (data?.transcription) {
             await submitQuestionToRag(data.transcription, 'Voice Question');
           } else {
             setStatusStep('idle');
@@ -567,7 +1245,6 @@ export function TutorAppSkin() {
       mediaRecorder.start();
       setStatusStep('listening');
 
-      // Safety auto-stop after 10 seconds if user doesn't click Stop manually
       recordingTimeoutRef.current = setTimeout(() => {
         stopRecordingAndSend();
       }, 10000);
@@ -577,7 +1254,6 @@ export function TutorAppSkin() {
     }
   };
 
-  // --- Typed Flow ---
   const handleTypedSubmit = async (e) => {
     e.preventDefault();
     if (!isSessionActive || !typedQuestion.trim() || statusStep !== 'idle') return;
@@ -586,13 +1262,34 @@ export function TutorAppSkin() {
     await submitQuestionToRag(q, 'Typed Question');
   };
 
-  // Highlight timer in warning style when under 2 minutes of inactivity remain
+  const toggleAnswerVisibility = (idx) => {
+    setRevealedAnswers((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
   const isIdleWarning = idleTimeRemaining <= 2 * 60 * 1000;
-  const hasReachedMaxFiles = isSessionActive && ingestMode === 'insert' && uploadedFiles.length >= MAX_PDF_FILES;
+  const hasReachedMaxFiles =
+    isSessionActive && ingestMode === 'insert' && uploadedFiles.length >= MAX_PDF_FILES;
+
+  const getDocSummaryButtonLabel = () => {
+    if (docSummaryStatus === 'in_progress') return '⏳ Summarizing...';
+    if (docSummaryStatus === 'ready') {
+      return showDocSummaryView ? '💬 Back to Chat' : '✨ View Summary';
+    }
+    if (docSummaryStatus === 'error') return '⚠️ Retry Summary';
+    return '🗺️ Doc Summary';
+  };
+
+  const getGenQuestionsButtonLabel = () => {
+    if (questionsStatus === 'in_progress') return '⏳ Gen Questions...';
+    if (questionsStatus === 'ready') {
+      return showQuestionsView ? '💬 Back to Chat' : '❓ View Questions';
+    }
+    if (questionsStatus === 'error') return '⚠️ Retry Questions';
+    return '🧠 Gen Questions';
+  };
 
   return (
     <div className="app-shell">
-      {/* Sleek Top Header with Inline Session Controls */}
       <header className="top-bar">
         <div className="brand">
           <span className="brand-badge" aria-hidden="true">🦉</span>
@@ -606,7 +1303,6 @@ export function TutorAppSkin() {
           </div>
         </div>
 
-        {/* Right Side of Header: Start Session Form OR Active Timer/Controls */}
         <div className="header-scroll-group">
           {!isSessionActive ? (
             <form className="inline-session-form" onSubmit={handleStartSession}>
@@ -634,14 +1330,53 @@ export function TutorAppSkin() {
               >
                 💤 Idle in {formatTimeLeft(idleTimeRemaining)}
               </div>
+
+              <button
+                type="button"
+                className={`doc-summary-btn doc-summary-btn--${docSummaryStatus}`}
+                onClick={handleDocSummaryButtonClick}
+                disabled={
+                  docSummaryStatus === 'in_progress' ||
+                  (docSummaryStatus === 'idle' && uploadedFiles.length === 0)
+                }
+                title={
+                  docSummaryError ||
+                  (uploadedFiles.length === 0
+                    ? 'Upload a PDF to generate a Mind Map summary'
+                    : 'Generate or view Document Mind Map & Summary')
+                }
+              >
+                {getDocSummaryButtonLabel()}
+              </button>
+
+              <button
+                type="button"
+                className={`gen-questions-btn gen-questions-btn--${questionsStatus}`}
+                onClick={handleGenQuestionsButtonClick}
+                disabled={
+                  questionsStatus === 'in_progress' ||
+                  docSummaryStatus === 'in_progress' ||
+                  (questionsStatus === 'idle' && uploadedFiles.length === 0)
+                }
+                title={
+                  questionsError ||
+                  (uploadedFiles.length === 0
+                    ? 'Upload a PDF to generate questions'
+                    : 'Generate summary (if needed) and create 3 questions (Simple, Medium, Very Conceptual)')
+                }
+              >
+                {getGenQuestionsButtonLabel()}
+              </button>
+
               <button
                 type="button"
                 className="summarize-btn"
-                onClick={() => triggerChatSummary(false)}
+                onClick={triggerChatSummary}
                 disabled={isSummarizing}
               >
                 {isSummarizing ? 'Saving...' : '📝 Summarize'}
               </button>
+
               <button
                 type="button"
                 className="end-session-btn"
@@ -654,12 +1389,9 @@ export function TutorAppSkin() {
         </div>
       </header>
 
-      {/* Rotating Minimalistic Ad/Course Ticker */}
       <AdTicker />
 
-      {/* Main Two-Column Workspace */}
       <main className={`workspace ${isSessionActive && isLibraryCollapsed ? 'workspace--chat-active' : ''}`}>
-        {/* Left Panel: PDF Upload & File Tracker */}
         <aside
           className={`library-panel ${!isSessionActive ? 'panel-locked' : ''} ${
             isSessionActive && isLibraryCollapsed ? 'library-panel--collapsed' : ''
@@ -693,7 +1425,6 @@ export function TutorAppSkin() {
               Upload up to {MAX_PDF_FILES} PDFs
             </p>
 
-            {/* Insert vs Overwrite Mode Selector */}
             <div style={{ display: 'flex', gap: '8px', fontSize: '0.8rem' }}>
               <button
                 type="button"
@@ -764,7 +1495,6 @@ export function TutorAppSkin() {
             </label>
           </div>
 
-          {/* Scrollable File List */}
           <div className="file-list-section">
             <h3>
               Uploaded Files ({uploadedFiles.length}/{MAX_PDF_FILES})
@@ -794,9 +1524,8 @@ export function TutorAppSkin() {
           </div>
         </aside>
 
-        {/* Right Panel: Scrollable Q&A Chat + Fixed Input Dock */}
         <section className="chat-panel">
-          <div className="messages-area">
+          <div ref={messagesAreaRef} className="messages-area">
             {!isSessionActive ? (
               <div className="session-prompt-banner">
                 <div className="prompt-owl" aria-hidden="true">🦉</div>
@@ -813,6 +1542,231 @@ export function TutorAppSkin() {
                 >
                   {isCreatingSession ? 'Starting...' : '🚀 Start Session Now'}
                 </button>
+              </div>
+            ) : showDocSummaryView && docSummaryData ? (
+              <div className="doc-summary-view">
+                <div className="doc-summary-header">
+                  <div>
+                    <span className="doc-summary-eyebrow">
+                      🗺️ Document Mind Map & Summary • Tap any node to hear it
+                    </span>
+                    <h2>{docSummaryData.central_topic}</h2>
+                    {docSummaryData.truncated && (
+                      <p className="doc-summary-cap-note">
+                        Summarized first {Number(docSummaryData.word_count || 0).toLocaleString()} words
+                        (limit: {Number(docSummaryData.max_words || 0).toLocaleString()} words). Full
+                        PDF remains searchable in Q&A.
+                      </p>
+                    )}
+                  </div>
+                  <div className="doc-summary-header-actions">
+                    <button
+                      type="button"
+                      className="doc-summary-close-btn"
+                      onClick={() => setShowDocSummaryView(false)}
+                    >
+                      ← Back to Chat
+                    </button>
+                    <button
+                      type="button"
+                      className="regen-btn"
+                      onClick={handleRegenerateSummary}
+                      disabled={
+                        docSummaryStatus === 'in_progress' ||
+                        summaryRegenCount >= MAX_SUMMARY_REGENERATIONS
+                      }
+                    >
+                      ↻ Regenerate ({Math.max(0, MAX_SUMMARY_REGENERATIONS - summaryRegenCount)} left)
+                    </button>
+                  </div>
+                </div>
+                
+                {docSummaryData.overall_summary && (
+                  <div className="overall-summary-card">
+                    <div className="overall-summary-header">
+                      <h3>📝 Overall Document Summary</h3>
+                      <button
+                        type="button"
+                        className="concept-action-btn"
+                        onClick={() => triggerSpeak(docSummaryData.overall_summary, 'overall_summary')}
+                        disabled={speakingId === 'overall_summary'}
+                      >
+                        🔊 {speakingId === 'overall_summary' ? 'Speaking...' : 'Read Aloud'}
+                      </button>
+                    </div>
+                    <p>{docSummaryData.overall_summary}</p>
+                  </div>
+                )}
+
+                <div className="mermaid-card">
+                  <MermaidDiagram
+                    chart={docSummaryData.mermaid}
+                    concepts={Array.isArray(docSummaryData.concepts) ? docSummaryData.concepts : []}
+                    edges={Array.isArray(docSummaryData.edges) ? docSummaryData.edges : []}
+                    activeConceptId={selectedConceptId}
+                    onNodeClick={handleMermaidNodeClick}
+                  />
+                </div>
+
+                <div className="concepts-section">
+                  <h3>Key Concepts & Examples</h3>
+                  <div className="concepts-grid">
+                    {(Array.isArray(docSummaryData.concepts) ? docSummaryData.concepts : []).map(
+                      (concept, cIdx) => {
+                        const speakKey = `concept_${concept.id || cIdx}`;
+                        const isSelected = selectedConceptId === concept.id;
+                        return (
+                          <article
+                            key={concept.id || cIdx}
+                            className={`concept-card ${isSelected ? 'concept-card--selected' : ''}`}
+                            onClick={() => setSelectedConceptId(concept.id || null)}
+                          >
+                            <div className="concept-card-header">
+                              <h4>{concept.label}</h4>
+                              <div className="concept-card-actions">
+                                <button
+                                  type="button"
+                                  className="concept-action-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMermaidNodeClick(concept);
+                                  }}
+                                  disabled={speakingId === speakKey}
+                                >
+                                  🔊 {speakingId === speakKey ? 'Speaking...' : 'Read'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="concept-action-btn concept-ask-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    submitQuestionToRag(
+                                      `Explain "${concept.label}" from my document in simple terms.`,
+                                      'From Mind Map'
+                                    );
+                                  }}
+                                  disabled={statusStep !== 'idle'}
+                                >
+                                  💬 Ask Tutor
+                                </button>
+                              </div>
+                            </div>
+                            <p className="concept-explanation">{concept.explanation}</p>
+                            {concept.unique_example && (
+                              <p className="concept-example">
+                                <strong>Example:</strong> {concept.unique_example}
+                              </p>
+                            )}
+                          </article>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : showQuestionsView && questionsData ? (
+              <div className="questions-view">
+                <div className="doc-summary-header">
+                  <div>
+                    <span className="doc-summary-eyebrow">
+                      ❓ Summary Study Questions • Simple, Medium & Conceptual
+                    </span>
+                    <h2>
+                      {questionsData.central_topic ||
+                        docSummaryData?.central_topic ||
+                        'Study Questions'}
+                    </h2>
+                  </div>
+                  <div className="ques-doc-summary-header-actions">
+                    <button
+                      type="button"
+                      className="doc-summary-close-btn"
+                      onClick={() => setShowQuestionsView(false)}
+                    >
+                      ← Back to Chat
+                    </button>
+                    <button
+                      type="button"
+                      className="regen-btn"
+                      onClick={handleRegenerateQuestions}
+                      disabled={
+                        questionsStatus === 'in_progress' ||
+                        questionRegenCount >= MAX_QUESTION_REGENERATIONS
+                      }
+                    >
+                      ↻ Regenerate ({Math.max(0, MAX_QUESTION_REGENERATIONS - questionRegenCount)} left)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="questions-list">
+                  {(Array.isArray(questionsData.questions) ? questionsData.questions : []).map(
+                    (qItem, idx) => {
+                      const diffKey = (qItem.difficulty || 'simple').toLowerCase();
+                      const speakKey = `q_${idx}`;
+                      const isRevealed = Boolean(revealedAnswers[idx]);
+
+                      return (
+                        <article key={idx} className={`question-card question-card--${diffKey}`}>
+                          <div className="question-card-top">
+                            <span className={`difficulty-badge difficulty-badge--${diffKey}`}>
+                              {qItem.difficulty_label || qItem.difficulty || `Question ${idx + 1}`}
+                            </span>
+                            {qItem.related_concept && (
+                              <span className="question-concept-tag">
+                                Concept: {qItem.related_concept}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="question-text">{qItem.question}</p>
+
+                          {isRevealed && qItem.key_answer && (
+                            <div className="question-answer-box">
+                              <strong>Key Answer:</strong> {qItem.key_answer}
+                            </div>
+                          )}
+
+                          <div className="question-card-actions">
+                            <button
+                              type="button"
+                              className="concept-action-btn"
+                              onClick={() => toggleAnswerVisibility(idx)}
+                            >
+                              {isRevealed ? '🙈 Hide Answer' : '👁️ Show Answer'}
+                            </button>
+                            <button
+                              type="button"
+                              className="concept-action-btn"
+                              onClick={() =>
+                                triggerSpeak(
+                                  `${qItem.difficulty_label || ''} question: ${qItem.question}`,
+                                  speakKey
+                                )
+                              }
+                              disabled={speakingId === speakKey}
+                            >
+                              🔊 {speakingId === speakKey ? 'Speaking...' : 'Read Question'}
+                            </button>
+                            <button
+                              type="button"
+                              className="concept-action-btn concept-ask-btn"
+                              onClick={() =>
+                                submitQuestionToRag(
+                                  `Help me answer to this question in the precise required words only please: ${qItem.question}`,
+                                  'From Study Questions'
+                                )
+                              }
+                              disabled={statusStep !== 'idle'}
+                            >
+                              💬 Discuss with Tutor
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    }
+                  )}
+                </div>
               </div>
             ) : (
               messages.map((item) =>
@@ -845,7 +1799,7 @@ export function TutorAppSkin() {
               )
             )}
 
-            {statusStep === 'thinking' && (
+            {statusStep === 'thinking' && !showDocSummaryView && !showQuestionsView && (
               <div className="bubble-row tutor-row">
                 <div className="tutor-avatar" aria-hidden="true">🦉</div>
                 <div className="bubble tutor-bubble">
@@ -859,7 +1813,6 @@ export function TutorAppSkin() {
             <div ref={chatEndRef} />
           </div>
 
-          {/* Fixed Bottom Input Controls */}
           <div className={`input-dock ${!isSessionActive ? 'panel-locked' : ''}`}>
             <div className="voice-controls">
               <button
@@ -897,7 +1850,7 @@ export function TutorAppSkin() {
                 onChange={(e) => setTypedQuestion(e.target.value)}
                 placeholder={
                   isSessionActive
-                    ? 'Type a question about your PDF...'
+                    ? 'Type a question about your PDF or Mind Map...'
                     : 'Start a session first to type questions...'
                 }
                 disabled={!isSessionActive || statusStep !== 'idle'}
@@ -915,7 +1868,6 @@ export function TutorAppSkin() {
         </section>
       </main>
 
-      {/* Left-edge tab to reopen Study Materials whenever collapsed */}
       {isSessionActive && isLibraryCollapsed && (
         <button
           type="button"
@@ -930,4 +1882,10 @@ export function TutorAppSkin() {
   );
 }
 
-export default TutorAppSkin;
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <TutorAppSkin />
+    </AppErrorBoundary>
+  );
+}
