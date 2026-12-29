@@ -152,6 +152,7 @@ function MermaidDiagram({
   const [renderError, setRenderError] = useState(null);
   const [tooltip, setTooltip] = useState(null);
   const containerRef = useRef(null);
+  const clickTimerRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,9 +275,49 @@ function MermaidDiagram({
         el.classList.remove('mermaid-node--active');
       }
 
-      const handleClick = (evt) => {
+      // const handleClick = (evt) => {
+      //   evt.stopPropagation();
+      //   if (matched && typeof onNodeClick === 'function') onNodeClick(matched);
+      // };
+      const handleSingleClick = (evt) => {
         evt.stopPropagation();
-        if (matched && typeof onNodeClick === 'function') onNodeClick(matched);
+        if (!matched) return;
+
+        const rect = container.getBoundingClientRect();
+        const x = Math.min(
+          Math.max(12, (evt.clientX || rect.left + 40) + 12),
+          window.innerWidth - 292
+        );
+        const y = Math.min(
+          Math.max(12, (evt.clientY || rect.top + 40) + 12),
+          window.innerHeight - 160
+        );
+
+        setSelectedConceptId?.(matched.id || null);
+        setTooltip({
+          x,
+          y,
+          title: matched.label,
+          body: matched.explanation,
+          example: matched.unique_example || '',
+          pinned: true,
+        });
+
+        if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = setTimeout(() => {
+          clickTimerRef.current = null;
+        }, 260);
+      };
+      const handleDoubleClick = (evt) => {
+        evt.stopPropagation();
+        if (!matched) return;
+        if (clickTimerRef.current) {
+          clearTimeout(clickTimerRef.current);
+          clickTimerRef.current = null;
+        }
+        if (typeof onNodeClick === 'function') {
+          onNodeClick(matched);
+        }
       };
       const handleMove = (evt) => {
         if (!matched) return;
@@ -287,35 +328,79 @@ function MermaidDiagram({
         });
       };
 
-      el.addEventListener('click', handleClick);
+      // el.addEventListener('click', handleClick);
+      el.addEventListener('click', handleSingleClick);
+      el.addEventListener('dblclick', handleDoubleClick);
       el.addEventListener('mousemove', handleMove);
       el.addEventListener('mouseleave', hideTooltip);
       cleanups.push(() => {
-        el.removeEventListener('click', handleClick);
+        // el.removeEventListener('click', handleClick);
+        el.removeEventListener('click', handleSingleClick);
+        el.removeEventListener('dblclick', handleDoubleClick);
         el.removeEventListener('mousemove', handleMove);
         el.removeEventListener('mouseleave', hideTooltip);
       });
     });
 
-    // Edge hover
+    // Edge hover + single-click pin + double-click speak
     edgeElements.forEach((el, idx) => {
-      el.classList.add('hoverable-mermaid-edge');
+      const labelGroup = el.closest?.('g.edgeLabel');
+      (labelGroup || el).classList.add('hoverable-mermaid-edge');
+
       const edgeInfo = resolveEdgeForElement(el, idx);
+      if (!edgeInfo) return;
+
       const handleMove = (evt) => {
-        if (!edgeInfo) return;
         showTooltip(evt, edgeInfo);
       };
 
+      const handleEdgeClick = (evt) => {
+        evt.stopPropagation();
+        const rect = container.getBoundingClientRect();
+        const clientX = evt.clientX || rect.left + 40;
+        const clientY = evt.clientY || rect.top + 40;
+        const tooltipWidth = Math.min(280, window.innerWidth - 24);
+        const x = Math.min(Math.max(12, clientX + 12), window.innerWidth - tooltipWidth - 12);
+        const y = Math.min(Math.max(12, clientY + 12), window.innerHeight - 160);
+
+        setTooltip({
+          x,
+          y,
+          ...edgeInfo,
+          pinned: true,
+        });
+      };
+
+      // const handleEdgeDoubleClick = (evt) => {
+      //   evt.stopPropagation();
+      //   if (typeof triggerSpeak !== 'function') return;
+      //   const speechText = [
+      //     edgeInfo.body,
+      //     edgeInfo.example ? `Example: ${edgeInfo.example}` : '',
+      //   ]
+      //     .filter(Boolean)
+      //     .join('. ');
+      //   triggerSpeak(speechText, `edge_${idx}`);
+      // };
+
       el.addEventListener('mousemove', handleMove);
       el.addEventListener('mouseleave', hideTooltip);
+      el.addEventListener('click', handleEdgeClick);
+      // el.addEventListener('dblclick', handleEdgeDoubleClick);
       cleanups.push(() => {
         el.removeEventListener('mousemove', handleMove);
         el.removeEventListener('mouseleave', hideTooltip);
+        el.removeEventListener('click', handleEdgeClick);
+        // el.removeEventListener('dblclick', handleEdgeDoubleClick);
       });
     });
 
     return () => {
       cleanups.forEach((fn) => fn());
+      if (clickTimerRef.current) {
+        clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
     };
   }, [svg, concepts, edges, activeConceptId, onNodeClick]);
 
@@ -333,7 +418,7 @@ function MermaidDiagram({
   if (!svg) return <div className="mermaid-canvas">Rendering mind map...</div>;
 
   return (
-    <div className="mermaid-wrapper">
+    <div className="mermaid-wrapper" onClick={() => setTooltip(null)}>
       <div
         ref={containerRef}
         className="mermaid-canvas"
@@ -342,6 +427,7 @@ function MermaidDiagram({
       {tooltip && (
         <div
           className="graph-hover-tooltip"
+          onClick={(e) => e.stopPropagation()}
           style={{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }}
           role="tooltip"
         >
@@ -491,6 +577,38 @@ export function TutorAppSkin() {
 
   const [summaryRegenCount, setSummaryRegenCount] = useState(0);
   const [questionRegenCount, setQuestionRegenCount] = useState(0);
+
+  // Logic for Speak controlling i.e. to stop the speaking once needed
+  const speakRequestSeqRef = useRef(0);
+  const speakAbortControllerRef = useRef(null);
+  const isSessionActiveRef = useRef(isSessionActive);
+  const sessionIdRef = useRef(sessionId);
+
+  useEffect(() => {
+    isSessionActiveRef.current = isSessionActive;
+    sessionIdRef.current = sessionId;
+  }, [isSessionActive, sessionId]);
+
+  const stopSpeaking = useCallback(() => {
+    speakRequestSeqRef.current += 1;
+
+    if (speakAbortControllerRef.current) {
+      speakAbortControllerRef.current.abort();
+      speakAbortControllerRef.current = null;
+    }
+
+    if (activeAudioPlayerRef.current) {
+      const player = activeAudioPlayerRef.current;
+      activeAudioPlayerRef.current = null;
+      player.pause();
+      player.currentTime = 0;
+      if (player.dataset?.blobUrl) {
+        URL.revokeObjectURL(player.dataset.blobUrl);
+      }
+    }
+
+    setSpeakingId(null);
+  }, []);
 
   // useEffect(() => {
   //   if (
@@ -1038,50 +1156,79 @@ export function TutorAppSkin() {
 
   const triggerSpeak = useCallback(
     async (text, msgId) => {
-      if (!text) return;
+      if (!text || !isSessionActiveRef.current) return;
+
+      stopSpeaking();
       resetIdleTimer();
 
-      if (activeAudioPlayerRef.current) {
-        activeAudioPlayerRef.current.pause();
-        activeAudioPlayerRef.current = null;
-      }
+      const requestId = ++speakRequestSeqRef.current;
+      const targetSessionId = sessionIdRef.current;
+      const controller = new AbortController();
+      speakAbortControllerRef.current = controller;
 
       setSpeakingId(msgId);
+
       try {
         const res = await fetch(`${API_BASE}/api/speak`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, session_id: sessionId }),
+          body: JSON.stringify({ text, session_id: targetSessionId }),
+          signal: controller.signal,
         });
 
         if (!res.ok) throw new Error('TTS request failed');
-
         const audioBlob = await res.blob();
+
+        if (
+          requestId !== speakRequestSeqRef.current ||
+          !isSessionActiveRef.current ||
+          sessionIdRef.current !== targetSessionId
+        ) {
+          return;
+        }
+
         const audioUrl = URL.createObjectURL(audioBlob);
         const audio = new Audio(audioUrl);
+        audio.dataset.blobUrl = audioUrl;
         activeAudioPlayerRef.current = audio;
 
         audio.onended = () => {
           URL.revokeObjectURL(audioUrl);
-          setSpeakingId(null);
-          activeAudioPlayerRef.current = null;
-          resetIdleTimer();
+          if (activeAudioPlayerRef.current === audio) {
+            activeAudioPlayerRef.current = null;
+          }
+          if (requestId === speakRequestSeqRef.current) {
+            setSpeakingId(null);
+            resetIdleTimer();
+          }
         };
 
         audio.onerror = () => {
           URL.revokeObjectURL(audioUrl);
-          setSpeakingId(null);
-          activeAudioPlayerRef.current = null;
+          if (activeAudioPlayerRef.current === audio) {
+            activeAudioPlayerRef.current = null;
+          }
+          if (requestId === speakRequestSeqRef.current) {
+            setSpeakingId(null);
+          }
         };
 
         await audio.play();
       } catch (err) {
+        if (err?.name === 'AbortError') return;
         console.error('TTS playback error:', err);
-        setSpeakingId(null);
+        if (requestId === speakRequestSeqRef.current) {
+          setSpeakingId(null);
+        }
+      } finally {
+        if (speakAbortControllerRef.current === controller) {
+          speakAbortControllerRef.current = null;
+        }
       }
     },
-    [resetIdleTimer, sessionId]
+    [resetIdleTimer, stopSpeaking]
   );
+
 
   const handleMermaidNodeClick = useCallback(
     (concept) => {
@@ -1104,6 +1251,7 @@ export function TutorAppSkin() {
     resetIdleTimer();
     setShowDocSummaryView(false);
     setShowQuestionsView(false);
+    stopSpeaking();
 
     const kidMsg = {
       id: Date.now(),
